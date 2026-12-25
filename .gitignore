@@ -18,3 +18,8 @@ Thumbs.db
 
 .vercel
 .env*.local
+
+# Generated
+next-env.d.ts
+*.tsbuildinfo
+/public/pdfjs/

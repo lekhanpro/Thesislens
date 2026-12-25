@@ -1,153 +1,75 @@
 # 🔬 ThesisLens — AI Research Paper Explorer
 
-<div align="center">
+Upload an academic PDF, get a plain-language summary, chat with it and see which sections the answers come from, compare papers, and prepare for your viva. One Next.js app, no database.
 
-**One codebase. One deployment. Zero separate backend.**  
-Upload academic PDFs, get AI-powered summaries, chat with citations, compare papers, and prep for your viva — all in a single Next.js app on Vercel.
+**Live:** https://thesislens.vercel.app
 
-[![Next.js](https://img.shields.io/badge/Next.js-14-black?style=for-the-badge&logo=next.js)](https://nextjs.org)
-[![Groq](https://img.shields.io/badge/Groq-LLM-FF6B35?style=for-the-badge)](https://groq.com)
-[![Vercel](https://img.shields.io/badge/Deploy-Vercel-black?style=for-the-badge&logo=vercel)](https://vercel.com)
-
-</div>
-
----
-
-## ✨ Features
+## Features
 
 | Feature | How |
 |---------|-----|
-| 📄 **Smart PDF Parsing** | Extracts title, abstract, authors, sections, refs — using `pdf-parse` in Node.js |
-| 🧠 **ELI-First-Year Summary** | Groq LLM simplifies any paper for a 1st-year student |
-| 💬 **Citation-Aware Chat** | BM25 RAG retrieval → Groq answer with section citations |
-| ⚖️ **Paper Comparison** | 7-dimension side-by-side using Groq |
-| 📖 **Technical Glossary** | Auto-generated term definitions |
-| 🎓 **Viva Preparation** | AI-generated Q&A with Easy/Medium/Hard difficulty |
-| 🔗 **Related Work Notes** | Themes and gaps from the references section |
+| 📄 PDF parsing | PDF.js reads the text in your browser; title, abstract, authors, sections and references are found from the layout and line structure |
+| 🧠 First-year summary | A Groq-hosted LLM explains the paper for a first-year student |
+| 💬 Chat with citations | BM25 finds the relevant passages, the LLM answers from them, and every quote is checked against the paper before it is shown |
+| ⚖️ Paper comparison | Side by side across 7 dimensions |
+| 📖 Glossary | Technical terms, defined simply |
+| 🎓 Viva preparation | Questions and answers marked easy, medium or hard |
+| 🔗 Related work | Themes, key references and gaps |
+| 🔍 Reference search | Tavily search restricted to academic sites, or links to arXiv and Semantic Scholar when it is not configured |
 
-## 🏗 Architecture (Unified — no separate backend)
+## How it works
 
 ```
-┌────────────────────────────────────────────────────────────┐
-│             Single Next.js 14 App (Vercel)                 │
-│                                                            │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │                  Frontend (React)                    │  │
-│  │  Dashboard · Upload · Paper[id] · Compare            │  │
-│  │  React Query hooks → fetch() → Next.js API routes    │  │
-│  └──────────────────┬───────────────────────────────────┘  │
-│                     │                                      │
-│  ┌──────────────────▼───────────────────────────────────┐  │
-│  │              API Routes (Node.js / Vercel Serverless)│  │
-│  │  /api/upload → parse PDF → chunk → save to KV        │  │
-│  │  /api/papers → list/get/delete from KV               │  │
-│  │  /api/analysis/[id]/[type] → Groq LLM (cached KV)    │  │
-│  │  /api/chat/[id] → BM25 search chunks → Groq          │  │
-│  │  /api/compare → Groq comparison                      │  │
-│  └──────────────────┬───────────────────────────────────┘  │
-│                     │                                      │
-│  ┌──────────────────▼───────────────────────────────────┐  │
-│  │                   Storage                            │  │
-│  │  Vercel Blob → PDF files (persistent)                │  │
-│  │  Vercel KV   → metadata, chunks, chat, analysis      │  │
-│  └──────────────────────────────────────────────────────┘  │
-└────────────────────────────────────────────────────────────┘
+Browser                                      Next.js API routes (stateless)
+PDF ── PDF.js ── text ─────────────────────▶ /api/process            sections, references, chunks
+localStorage ◀─ paper + chunks ─────────────
+paper text ────────────────────────────────▶ /api/analysis/[id]/…    summary, glossary, viva, related_work
+BM25 picks passages ── passages + question ▶ /api/chat/[id]          answer + verified quotes
+two papers ────────────────────────────────▶ /api/compare
+query ─────────────────────────────────────▶ /api/search-references
 ```
 
-## 🚀 Deploy to Vercel (5 minutes)
+Papers, results and chats are saved only in the browser that created them. The PDF file is never uploaded, but its text passes through the API routes, and the parts being analysed are sent to Groq.
 
-### Step 1 — Get your Groq API key
-Sign up at [console.groq.com](https://console.groq.com) → Create API Key.
+### Limits
 
-### Step 2 — Set up Vercel Storage
-In your Vercel project dashboard:
-1. Go to **Storage** → Add **Blob** → copy `BLOB_READ_WRITE_TOKEN`
-2. Go to **Storage** → Add **KV** → copy the 4 KV env vars
+- PDFs up to 10 MB and 500 pages, with selectable text. Scans are not supported.
+- For long papers, summaries, glossaries and viva questions use the abstract plus the opening and closing pages. Chat searches the whole paper.
+- Section detection is heuristic and depends on the PDF's layout.
+- Each visitor can make 20 AI or search requests a minute. The counter is in memory per server instance, so it only slows abuse down.
+- Browser storage (usually about 5 MB) limits how many papers fit.
 
-### Step 3 — Deploy
-```bash
-# 1. Fork / clone this repo and push to GitHub
+## Run it locally
 
-# 2. Import to Vercel (vercel.com/new)
-# Set root directory to: . (the repo root)
-# Framework preset: Next.js
-
-# 3. Add environment variables in Vercel dashboard:
-GROQ_API_KEY=gsk_...
-GROQ_MODEL=llama-3.3-70b-versatile
-BLOB_READ_WRITE_TOKEN=vercel_blob_rw_...
-KV_URL=redis://...
-KV_REST_API_URL=https://...
-KV_REST_API_TOKEN=...
-KV_REST_API_READ_ONLY_TOKEN=...
-
-# 4. Click Deploy ✅
-```
-
-That's it! **One deployment, one URL, zero separate servers.**
-
-## 🛠 Local Development
+Needs Node.js 22.13 or later.
 
 ```bash
-git clone https://github.com/your-username/thesislens
-cd thesislens
-
+git clone https://github.com/lekhanpro/Thesislens.git
+cd Thesislens
 npm install
-
-# Copy env template and fill in your values
-cp .env.example .env.local
-# At minimum, just GROQ_API_KEY is needed to start
-# (Blob/KV will use in-memory fallback locally)
-
-npm run dev
-# → http://localhost:3000
+cp .env.example .env.local   # then set GROQ_API_KEY
+npm run dev                  # http://localhost:3000
 ```
-
-> **Note:** Without Vercel Blob/KV configured, the app uses an **in-memory store** for local dev. Data won't persist across server restarts, but the app is fully functional for testing.
-
-## 📂 Project Structure
-
-```
-thesislens/                    ← Single Next.js project
-├── app/
-│   ├── layout.tsx             ← Root layout with sidebar
-│   ├── page.tsx               ← Dashboard
-│   ├── upload/page.tsx        ← Upload page
-│   ├── paper/[id]/page.tsx   ← Paper detail (5 tabs)
-│   ├── compare/page.tsx       ← Comparison page
-│   └── api/
-│       ├── upload/route.ts    ← PDF upload & parsing
-│       ├── papers/route.ts    ← List papers
-│       ├── papers/[id]/route.ts  ← Get/delete paper
-│       ├── analysis/[id]/[type]/route.ts  ← Summary/glossary/viva/related
-│       ├── chat/[id]/route.ts    ← RAG chat
-│       └── compare/route.ts      ← Paper comparison
-├── lib/
-│   ├── types.ts               ← All TypeScript types
-│   ├── groq.ts                ← Groq API wrapper
-│   ├── pdf-parser.ts          ← PDF text extraction
-│   ├── rag.ts                 ← BM25 RAG engine
-│   ├── store.ts               ← Vercel KV wrapper
-│   ├── prompts.ts             ← All LLM system prompts
-│   └── utils.ts               ← Utilities
-├── hooks/hooks.ts             ← React Query hooks
-├── components/sidebar.tsx     ← Navigation sidebar
-├── .env.example               ← Environment template
-└── package.json
-```
-
-## 🔑 Environment Variables
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `GROQ_API_KEY` | ✅ Yes | Your Groq API key |
-| `GROQ_MODEL` | Optional | Default: `llama-3.3-70b-versatile` |
-| `BLOB_READ_WRITE_TOKEN` | For Vercel | Vercel Blob token |
-| `KV_URL` | For Vercel | Vercel KV connection string |
-| `KV_REST_API_URL` | For Vercel | Vercel KV REST URL |
-| `KV_REST_API_TOKEN` | For Vercel | Vercel KV REST token |
-| `KV_REST_API_READ_ONLY_TOKEN` | For Vercel | Vercel KV read-only token |
+| `GROQ_API_KEY` | Yes | Key from [console.groq.com](https://console.groq.com) |
+| `GROQ_MODEL` | No | Default `openai/gpt-oss-120b`. If the model you set has been shut down, the default is used |
+| `TAVILY_API_KEY` | No | Key from [app.tavily.com](https://app.tavily.com), for live reference search |
 
-## 📝 License
+## Checks
 
-MIT — build on it freely.
+```bash
+npm run lint
+npm run typecheck
+npm test         # no network or API key needed
+npm run build
+```
+
+## Deploy
+
+Import the repository in Vercel with the Next.js preset, set the variables above, and deploy. No storage integration is needed.
+
+## License
+
+[MIT](LICENSE)

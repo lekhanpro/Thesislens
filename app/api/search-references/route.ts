@@ -1,10 +1,12 @@
 /**
  * POST /api/search-references
  * Searches the web for academic references using Tavily API.
- * Body: { query: string, paperId?: string, searchType?: "paper"|"author"|"topic" }
+ * Body: { query: string, searchType?: "paper"|"author"|"citation"|"topic" }
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { ApiError, errorResponse, objects, rateLimit, readJson, str } from "@/lib/api";
+import { MAX_SEARCH_CHARS } from "@/lib/limits";
 
 export interface SearchResult {
   title: string;
@@ -20,33 +22,39 @@ export interface SearchResponse {
   results: SearchResult[];
   totalResults: number;
   searchType: string;
+  /** Set when live search was not possible and the results are only links to search sites. */
+  notice?: string;
 }
+
+const SEARCH_TYPES = ["paper", "author", "citation", "topic"];
 
 export const maxDuration = 30;
 
 export async function POST(req: NextRequest) {
   try {
-    const { query, searchType = "paper" } = await req.json();
-
-    if (!query?.trim()) {
-      return NextResponse.json({ error: "Search query is required." }, { status: 400 });
-    }
+    rateLimit(req);
+    const body = await readJson(req, 10_000);
+    const query = str(body.query, MAX_SEARCH_CHARS);
+    if (!query) throw new ApiError(400, "Search query is required.");
+    const searchType = SEARCH_TYPES.find((t) => t === body.searchType) ?? "paper";
 
     const apiKey = process.env.TAVILY_API_KEY;
-
     if (!apiKey) {
-      // Return mock academic results when Tavily isn't configured
-      return NextResponse.json(mockResults(query, searchType));
+      return NextResponse.json(
+        fallbackLinks(query, searchType, "Live search is not set up on this server.")
+      );
     }
 
     // Build an academic-focused search query
     const academicQuery = buildAcademicQuery(query, searchType);
 
+    const failed = () =>
+      NextResponse.json(fallbackLinks(query, searchType, "Live search is unavailable right now."));
     const tavilyRes = await fetch("https://api.tavily.com/search", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({
-        api_key: apiKey,
         query: academicQuery,
         search_depth: "advanced",
         include_domains: [
@@ -73,26 +81,28 @@ export async function POST(req: NextRequest) {
         max_results: 10,
         include_answer: false,
       }),
+    }).catch((err) => {
+      console.error("[search-references] Tavily request failed:", err);
+      return null;
     });
 
-    if (!tavilyRes.ok) {
-      const errText = await tavilyRes.text();
-      console.error("[search-references] Tavily error:", errText);
-      // Fall back to mock on API error
-      return NextResponse.json(mockResults(query, searchType));
+    if (!tavilyRes?.ok) {
+      if (tavilyRes) console.error("[search-references] Tavily error:", tavilyRes.status, await tavilyRes.text());
+      return failed();
     }
 
     const data = await tavilyRes.json();
-    const results: SearchResult[] = (data.results ?? []).map(
-      (r: any, i: number) => ({
-        title: r.title || "Untitled",
-        url: r.url,
-        snippet: r.content?.slice(0, 400) || r.snippet || "",
-        publishedDate: r.published_date,
-        source: extractDomain(r.url),
-        relevanceScore: r.score ?? (1 - i * 0.05),
-      })
-    );
+    const results: SearchResult[] = objects(data.results)
+      // Only web links: these become hrefs, and "javascript:" would run in the page.
+      .filter((r) => /^https?:\/\//i.test(str(r.url, 2_000)))
+      .map((r, i) => ({
+        title: str(r.title, 300) || "Untitled",
+        url: str(r.url, 2_000),
+        snippet: str(r.content, 400),
+        publishedDate: str(r.published_date, 40) || undefined,
+        source: extractDomain(str(r.url, 2_000)),
+        relevanceScore: typeof r.score === "number" ? r.score : 1 - i * 0.05,
+      }));
 
     const response: SearchResponse = {
       query,
@@ -103,11 +113,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(response);
   } catch (err) {
-    console.error("[search-references] Error:", err);
-    return NextResponse.json(
-      { error: (err as Error).message || "Search failed." },
-      { status: 500 }
-    );
+    return errorResponse("search-references", err);
   }
 }
 
@@ -128,34 +134,29 @@ function extractDomain(url: string): string {
   }
 }
 
-function mockResults(query: string, searchType: string): SearchResponse {
+function fallbackLinks(query: string, searchType: string, reason: string): SearchResponse {
+  const q = encodeURIComponent(query);
+  const results: SearchResult[] = [
+    {
+      title: "Search arXiv",
+      url: `https://arxiv.org/search/?searchtype=all&query=${q}`,
+      snippet: "Open-access papers in physics, mathematics, computer science and more.",
+      source: "arxiv.org",
+      relevanceScore: 0,
+    },
+    {
+      title: "Search Semantic Scholar",
+      url: `https://www.semanticscholar.org/search?q=${q}&sort=relevance`,
+      snippet: "Academic papers across all fields, with citations and related work.",
+      source: "semanticscholar.org",
+      relevanceScore: 0,
+    },
+  ];
   return {
     query,
     searchType,
-    totalResults: 3,
-    results: [
-      {
-        title: `Set up TAVILY_API_KEY to enable live academic search`,
-        url: "https://tavily.com",
-        snippet:
-          "Add TAVILY_API_KEY to your environment variables (Vercel dashboard or .env.local) to enable live web search across Google Scholar, arXiv, Semantic Scholar, PubMed, and 15+ academic databases.",
-        source: "tavily.com",
-        relevanceScore: 1.0,
-      },
-      {
-        title: `arXiv.org — Open access research papers`,
-        url: `https://arxiv.org/search/?searchtype=all&query=${encodeURIComponent(query)}`,
-        snippet: `Search arXiv for papers related to: "${query}". arXiv is a free distribution service for scholarly articles in physics, mathematics, computer science, and more.`,
-        source: "arxiv.org",
-        relevanceScore: 0.9,
-      },
-      {
-        title: `Semantic Scholar — AI-powered academic search`,
-        url: `https://www.semanticscholar.org/search?q=${encodeURIComponent(query)}&sort=Relevance`,
-        snippet: `Search Semantic Scholar for: "${query}". Access 200M+ academic papers with AI-generated summaries, citations, and related work.`,
-        source: "semanticscholar.org",
-        relevanceScore: 0.85,
-      },
-    ],
+    totalResults: results.length,
+    results,
+    notice: `${reason} These links run your search on the site itself.`,
   };
 }

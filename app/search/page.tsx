@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Search, ExternalLink, Loader2, AlertCircle, BookOpen,
   Globe, Microscope, Database, Filter, Tag,
@@ -61,26 +61,36 @@ export default function SearchPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: q, searchType: t }),
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error);
       const data: SearchResponse = await res.json();
       setResults(data);
-    } catch (e: any) {
-      setError(e.message || "Search failed");
+    } catch (e) {
+      setError((e as Error).message || "Search failed");
     } finally {
       setLoading(false);
     }
   };
 
+  // The paper page links here with ?q=…
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q")?.trim();
+    if (!q) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is only known in the browser
+    setQuery(q);
+    runSearch(q, "paper");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once, on arrival
+  }, []);
+
   return (
-    <div className="min-h-screen px-8 py-9 max-w-4xl mx-auto">
+    <div className="min-h-screen px-4 py-6 sm:px-8 sm:py-9 max-w-4xl mx-auto">
 
       {/* ── Header ── */}
       <div className="mb-10 animate-fade-up">
-        <h1 className="font-serif text-4xl font-bold text-white tracking-tight mb-2">
+        <h1 className="font-serif text-3xl sm:text-4xl font-bold text-white tracking-tight mb-2">
           Reference Search
         </h1>
         <p style={{ color: "#64748b" }} className="text-base">
-          Search across arXiv, Semantic Scholar, PubMed, IEEE, ACM and 15+ academic databases
+          Search across arXiv, Semantic Scholar, PubMed, IEEE, ACM and other academic sites
         </p>
         <div className="mt-5 h-px" style={{ background: "linear-gradient(90deg, rgba(201,162,39,0.4), transparent 70%)" }} />
       </div>
@@ -122,6 +132,8 @@ export default function SearchPage() {
               id="search-input"
               type="text"
               value={query}
+              aria-label="Search query"
+              maxLength={300}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && runSearch()}
               placeholder={
@@ -211,6 +223,7 @@ export default function SearchPage() {
       {/* ── Error ── */}
       {error && (
         <div
+          role="alert"
           className="flex items-start gap-3 p-4 rounded-xl mb-6 animate-fade-up"
           style={{ background: "rgba(244,63,94,0.08)", border: "1px solid rgba(244,63,94,0.2)" }}
         >
@@ -227,7 +240,10 @@ export default function SearchPage() {
         <div className="animate-fade-up">
           <div className="flex items-center justify-between mb-5">
             <h2 className="text-base font-semibold text-white">
-              {results.totalResults} result{results.totalResults !== 1 ? "s" : ""} for{" "}
+              {results.notice
+                ? "Other places to search"
+                : `${results.totalResults} result${results.totalResults !== 1 ? "s" : ""}`}{" "}
+              for{" "}
               <span style={{ color: "#c9a227" }}>&ldquo;{results.query}&rdquo;</span>
             </h2>
             <button
@@ -238,6 +254,15 @@ export default function SearchPage() {
             </button>
           </div>
 
+          {results.notice && (
+            <p role="status" className="card p-4 mb-4 text-sm" style={{ color: "#f0cc6b" }}>{results.notice}</p>
+          )}
+          {results.results.length === 0 && (
+            <p className="card p-8 text-center text-sm" style={{ color: "#94a3b8" }}>
+              Nothing found. Try fewer or different words.
+            </p>
+          )}
+
           <div className="space-y-4">
             {results.results.map((r, i) => {
               const badge = getDomainBadge(r.source);
@@ -247,7 +272,7 @@ export default function SearchPage() {
                   className="card card-interactive p-5 animate-fade-up"
                   style={{ animationDelay: `${i * 60}ms` }}
                 >
-                  <div className="flex items-start justify-between gap-4 mb-2">
+                  <div className="flex flex-col sm:flex-row items-start justify-between gap-2 sm:gap-4 mb-2">
                     <a
                       href={r.url}
                       target="_blank"
@@ -287,7 +312,7 @@ export default function SearchPage() {
                       className="ml-auto flex items-center gap-1 hover:text-gold-300 transition-colors"
                       style={{ color: "#c9a227" }}
                     >
-                      View Paper <ExternalLink className="w-3 h-3" />
+                      {results.notice ? "Open" : "View Paper"} <ExternalLink className="w-3 h-3" />
                     </a>
                   </div>
                 </div>

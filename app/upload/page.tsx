@@ -2,28 +2,43 @@
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useDropzone } from "react-dropzone";
+import { useDropzone, type FileRejection } from "react-dropzone";
 import {
   Upload, FileText, CheckCircle2, AlertCircle, Loader2,
   ArrowRight, Shield, Zap, BookOpen, MessageSquare,
   GraduationCap, BarChart2,
 } from "lucide-react";
 import { useUploadPaper } from "@/hooks/hooks";
+import { MAX_PDF_BYTES, MAX_PDF_MB } from "@/lib/limits";
 
 export default function UploadPage() {
   const router = useRouter();
   const uploadMutation = useUploadPaper();
   const [file, setFile] = useState<File | null>(null);
 
-  const onDrop = useCallback((accepted: File[]) => {
-    if (accepted[0]) setFile(accepted[0]);
-  }, []);
+  const [rejection, setRejection] = useState<string | null>(null);
+  const { reset } = uploadMutation;
+
+  const onDrop = useCallback((accepted: File[], rejected: FileRejection[]) => {
+    reset();
+    setFile(accepted[0] ?? null);
+    const code = rejected[0]?.errors[0]?.code;
+    setRejection(
+      !code || accepted[0] ? null
+      : code === "file-too-large" ? `This file is too large. The maximum is ${MAX_PDF_MB} MB.`
+      : code === "too-many-files" ? "Upload one PDF at a time."
+      : "Only PDF files are accepted."
+    );
+  }, [reset]);
+
+  const error = rejection ?? uploadMutation.error?.message;
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     accept: { "application/pdf": [".pdf"] },
     maxFiles: 1,
-    maxSize: 50 * 1024 * 1024,
+    maxSize: MAX_PDF_BYTES,
+    disabled: uploadMutation.isPending || uploadMutation.isSuccess,
   });
 
   const handleUpload = () => {
@@ -35,17 +50,17 @@ export default function UploadPage() {
 
   const features = [
     { icon: BookOpen,     color: "#c9a227", title: "Simplified Summary",   desc: "ELI first-year explanation of any complex paper" },
-    { icon: MessageSquare,color: "#2dd4bf", title: "Citation-Aware Chat",   desc: "Ask questions — every answer cites a section" },
+    { icon: MessageSquare,color: "#2dd4bf", title: "Citation-Aware Chat",   desc: "Ask questions — answers quote the sections they come from" },
     { icon: GraduationCap,color: "#a78bfa", title: "Viva Preparation",      desc: "AI-generated Q&A sorted by difficulty level" },
     { icon: BarChart2,    color: "#fb923c", title: "Paper Comparison",       desc: "7-dimension side-by-side analysis with verdict" },
   ];
 
   return (
-    <div className="min-h-screen px-8 py-9 max-w-3xl mx-auto">
+    <div className="min-h-screen px-4 py-6 sm:px-8 sm:py-9 max-w-3xl mx-auto">
 
       {/* ── Header ── */}
       <div className="mb-10 animate-fade-up">
-        <h1 className="font-serif text-4xl font-bold text-white tracking-tight mb-2">
+        <h1 className="font-serif text-3xl sm:text-4xl font-bold text-white tracking-tight mb-2">
           Upload Research Paper
         </h1>
         <p style={{ color: "#64748b" }} className="text-base">
@@ -68,13 +83,13 @@ export default function UploadPage() {
         }}
         id="drop-zone"
       >
-        <input {...getInputProps()} id="file-input" />
+        <input {...getInputProps()} id="file-input" aria-label="Choose a PDF" />
         {uploadMutation.isSuccess ? (
           <div className="space-y-3">
             <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto" style={{ background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.2)" }}>
               <CheckCircle2 className="w-8 h-8" style={{ color: "#10b981" }} />
             </div>
-            <p className="text-lg font-semibold text-white">Analysed successfully!</p>
+            <p className="text-lg font-semibold text-white">Paper ready!</p>
             <p className="text-sm" style={{ color: "#64748b" }}>Redirecting to your paper…</p>
           </div>
         ) : uploadMutation.isPending ? (
@@ -117,7 +132,7 @@ export default function UploadPage() {
                   {isDragActive ? "Drop PDF here" : "Drag & drop your PDF"}
                 </p>
                 <p className="text-sm" style={{ color: "#64748b" }}>
-                  or click to browse files · Max 50 MB · PDF only
+                  or click to browse files · Max {MAX_PDF_MB} MB · PDF only
                 </p>
               </div>
             )}
@@ -126,15 +141,16 @@ export default function UploadPage() {
       </div>
 
       {/* ── Error ── */}
-      {uploadMutation.isError && (
+      {error && (
         <div
+          role="alert"
           className="flex items-start gap-3 p-4 rounded-xl mb-4 animate-fade-up"
           style={{ background: "rgba(244,63,94,0.08)", border: "1px solid rgba(244,63,94,0.2)" }}
         >
           <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0" style={{ color: "#fb7185" }} />
           <div>
             <p className="text-sm font-semibold" style={{ color: "#fda4af" }}>Upload failed</p>
-            <p className="text-xs mt-0.5" style={{ color: "#94a3b8" }}>{uploadMutation.error.message}</p>
+            <p className="text-xs mt-0.5" style={{ color: "#94a3b8" }}>{error}</p>
           </div>
         </div>
       )}
@@ -150,11 +166,11 @@ export default function UploadPage() {
       )}
 
       {/* ── Trust badges ── */}
-      <div className="flex items-center justify-center gap-6 mb-8 animate-fade-up" style={{ animationDelay: "120ms" }}>
+      <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mb-8 animate-fade-up" style={{ animationDelay: "120ms" }}>
         {[
-          { icon: Shield, text: "Secure · private" },
-          { icon: Zap,    text: "Groq LLM · fast" },
-          { icon: BookOpen, text: "All PDF formats" },
+          { icon: Shield, text: "Saved only in your browser" },
+          { icon: Zap,    text: "Text analysed by Groq" },
+          { icon: BookOpen, text: "PDFs with selectable text" },
         ].map((b) => (
           <div key={b.text} className="flex items-center gap-1.5 text-xs" style={{ color: "#475569" }}>
             <b.icon className="w-3.5 h-3.5" />
@@ -164,7 +180,7 @@ export default function UploadPage() {
       </div>
 
       {/* ── Features ── */}
-      <div className="grid grid-cols-2 gap-3 animate-fade-up" style={{ animationDelay: "160ms" }}>
+      <div className="grid sm:grid-cols-2 gap-3 animate-fade-up" style={{ animationDelay: "160ms" }}>
         {features.map((f) => (
           <div key={f.title} className="card p-4 flex items-start gap-3">
             <div

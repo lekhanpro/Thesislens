@@ -1,17 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useParams } from "next/navigation";
 import {
   FileText, MessageSquare, BookOpen, GraduationCap, Link2,
   Loader2, ChevronDown, ChevronUp, Send, Sparkles, AlertCircle,
   Clock, Layers, Quote, Search, ArrowLeft, ExternalLink,
 } from "lucide-react";
-import { cn, formatDate, truncate, getDifficultyColor } from "@/lib/utils";
+import { cn, formatDate, truncate } from "@/lib/utils";
 import {
   usePaper, useSummary, useGlossary, useViva, useRelatedWork,
-  useSendMessage,
+  useSendMessage, loadChat, clearChat,
 } from "@/hooks/hooks";
+import { ANALYSIS_CHARS, MAX_QUESTION_CHARS } from "@/lib/limits";
 import type {
   ChatMessage, Citation, SimplifiedSummary,
   GlossaryTerm, VivaQuestion, RelatedWorkNotes,
@@ -29,7 +30,6 @@ const TABS: { key: TabKey; label: string; Icon: React.ElementType }[] = [
 
 export default function PaperPage() {
   const { id } = useParams() as { id: string };
-  const router = useRouter();
   const [tab, setTab] = useState<TabKey>("summary");
   const { data: paper, isLoading, error } = usePaper(id);
 
@@ -39,32 +39,32 @@ export default function PaperPage() {
       <div className="card p-12 text-center">
         <AlertCircle className="w-12 h-12 mx-auto mb-4" style={{ color: "#fb7185" }} />
         <h2 className="font-serif text-xl font-bold text-white mb-2">Paper Not Found</h2>
-        <p className="text-sm mb-6" style={{ color: "#475569" }}>This paper doesn&apos;t exist or couldn&tpos;t be loaded.</p>
+        <p className="text-sm mb-6" style={{ color: "#475569" }}>Papers are saved only in the browser that uploaded them. This one doesn&apos;t exist here or couldn&apos;t be loaded.</p>
         <Link href="/" className="btn-secondary inline-flex">← Back to Dashboard</Link>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen px-8 py-9 max-w-4xl mx-auto animate-fade-up">
+    <div className="min-h-screen px-4 py-6 sm:px-8 sm:py-9 max-w-4xl mx-auto animate-fade-up">
 
       {/* ── Breadcrumb ── */}
-      <button onClick={() => router.back()} className="btn-ghost mb-6 -ml-2">
+      <Link href="/" className="btn-ghost mb-6 -ml-2">
         <ArrowLeft className="w-4 h-4" />
         Back to Dashboard
-      </button>
+      </Link>
 
       {/* ── Paper Header ── */}
       <div className="card p-6 mb-7" style={{ borderLeft: "4px solid rgba(201,162,39,0.4)" }}>
-        <div className="flex items-start justify-between gap-4 mb-3">
-          <span className="badge badge-gold">PDF Analysed</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <span className="badge badge-gold">PDF</span>
           <div className="flex items-center gap-4 text-xs" style={{ color: "#334155" }}>
             <span className="flex items-center gap-1.5"><FileText className="w-3.5 h-3.5" />{paper.totalPages} pages</span>
             <span className="flex items-center gap-1.5"><Layers className="w-3.5 h-3.5" />{paper.totalSections} sections</span>
             <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{formatDate(paper.uploadedAt)}</span>
           </div>
         </div>
-        <h1 className="font-serif text-2xl font-bold text-white mb-2 leading-tight">{paper.title}</h1>
+        <h1 className="break-words font-serif text-2xl font-bold text-white mb-2 leading-tight">{paper.title}</h1>
         <p className="text-sm mb-4" style={{ color: "#64748b" }}>{paper.authors}</p>
         {paper.abstract && (
           <div className="citation-block">
@@ -76,10 +76,12 @@ export default function PaperPage() {
 
       {/* ── Tabs ── */}
       <div className="mb-6 overflow-x-auto">
-        <div className="tab-list w-max">
+        <div className="tab-list w-max" role="tablist" aria-label="Paper analysis">
           {TABS.map(({ key, label, Icon }) => (
             <button
               key={key}
+              role="tab"
+              aria-selected={tab === key}
               onClick={() => setTab(key)}
               className={cn("tab-btn", tab === key && "tab-btn-active")}
             >
@@ -90,12 +92,17 @@ export default function PaperPage() {
         </div>
       </div>
 
-      <div className="animate-fade-in" key={tab}>
+      <div className="animate-fade-in" key={tab} role="tabpanel">
+        {tab !== "chat" && (paper.fullText?.length ?? 0) > ANALYSIS_CHARS && (
+          <p className="text-xs mb-4" style={{ color: "#64748b" }}>
+            This is a long paper, so this tab is based on its abstract, opening and closing pages. Ask AI searches all of it.
+          </p>
+        )}
         {tab === "summary"  && <SummaryTab  paperId={id} />}
         {tab === "chat"     && <ChatTab     paperId={id} />}
         {tab === "glossary" && <GlossaryTab paperId={id} />}
         {tab === "viva"     && <VivaTab     paperId={id} />}
-        {tab === "related"  && <RelatedTab  paperId={id} />}
+        {tab === "related"  && <RelatedTab  paperId={id} title={paper.title} />}
       </div>
     </div>
   );
@@ -103,9 +110,9 @@ export default function PaperPage() {
 
 /* ─────────────── Summary ─────────────── */
 function SummaryTab({ paperId }: { paperId: string }) {
-  const { data, isLoading, error } = useSummary(paperId);
-  if (isLoading) return <LoadingCard label="Generating simplified summary with Groq…" />;
-  if (error)     return <ErrorCard msg="Failed to generate summary." />;
+  const { data, isFetching, error, refetch } = useSummary(paperId);
+  if (isFetching) return <LoadingCard label="Generating simplified summary with Groq…" />;
+  if (error)     return <ErrorCard msg="Failed to generate summary." error={error} onRetry={() => refetch()} />;
   const s = data?.data as SimplifiedSummary;
   return (
     <div className="space-y-5">
@@ -166,7 +173,8 @@ function SummaryTab({ paperId }: { paperId: string }) {
 
 /* ─────────────── Chat ─────────────── */
 function ChatTab({ paperId }: { paperId: string }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => loadChat(paperId));
+  const endRef = useRef<HTMLDivElement>(null);
   const [input, setInput] = useState("");
   const sendMut = useSendMessage(paperId);
 
@@ -176,10 +184,15 @@ function ChatTab({ paperId }: { paperId: string }) {
     setMessages((p) => [...p, userMsg]);
     const q = input; setInput("");
     sendMut.mutate({ message: q, chatHistory: messages }, {
-      onSuccess: (r) => setMessages((p) => [...p, { role: "assistant", content: r.answer, citations: r.citations }]),
-      onError:   ()  => setMessages((p) => [...p, { role: "assistant", content: "An error occurred. Please try again." }]),
+      onSuccess: setMessages,
+      // Give the question back so that it can be sent again
+      onError: () => { setMessages(messages); setInput(q); },
     });
   };
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "nearest" });
+  }, [messages, sendMut.isPending]);
 
   const STARTERS = [
     "What is the main contribution of this paper?",
@@ -200,7 +213,7 @@ function ChatTab({ paperId }: { paperId: string }) {
               <MessageSquare className="w-7 h-7" style={{ color: "#c9a227" }} />
             </div>
             <h3 className="font-semibold text-white mb-1">Ask anything about this paper</h3>
-            <p className="text-xs mb-5" style={{ color: "#475569" }}>Every answer includes section citations</p>
+            <p className="text-xs mb-5" style={{ color: "#475569" }}>Answers quote the sections they come from</p>
             <div className="flex flex-wrap justify-center gap-2">
               {STARTERS.map((q) => (
                 <button key={q} onClick={() => setInput(q)} className="text-xs px-3 py-2 rounded-lg border transition-all hover:-translate-y-0.5"
@@ -222,6 +235,11 @@ function ChatTab({ paperId }: { paperId: string }) {
               }
             >
               <p className="text-sm leading-relaxed whitespace-pre-wrap">{m.content}</p>
+              {m.role === "assistant" && (!m.citations?.length || m.confidence === "low") && (
+                <p className="text-[11px] mt-2" style={{ color: "#fb923c" }}>
+                  {m.citations?.length ? "Low confidence: check this against the paper." : "No supporting quote from the paper was found for this answer."}
+                </p>
+              )}
               {m.citations && m.citations.length > 0 && (
                 <div className="mt-3 pt-3 space-y-1.5" style={{ borderTop: "1px solid rgba(255,255,255,0.1)" }}>
                   <p className="text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1" style={{ color: "rgba(255,255,255,0.4)" }}>
@@ -249,10 +267,21 @@ function ChatTab({ paperId }: { paperId: string }) {
             </div>
           </div>
         )}
+        {sendMut.isError && (
+          <p role="alert" className="text-sm" style={{ color: "#fda4af" }}>{sendMut.error.message}</p>
+        )}
+        <div ref={endRef} />
       </div>
+      {messages.length > 0 && !sendMut.isPending && (
+        <button onClick={() => { clearChat(paperId); setMessages([]); sendMut.reset(); }} className="btn-ghost text-xs self-end mr-2">
+          Clear chat
+        </button>
+      )}
       <div className="p-4 flex gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
         <input
           id="chat-input"
+          aria-label="Question about this paper"
+          maxLength={MAX_QUESTION_CHARS}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && send()}
@@ -262,6 +291,7 @@ function ChatTab({ paperId }: { paperId: string }) {
         />
         <button
           id="chat-send"
+          aria-label="Send question"
           onClick={send}
           disabled={!input.trim() || sendMut.isPending}
           className="btn-primary px-4"
@@ -275,10 +305,10 @@ function ChatTab({ paperId }: { paperId: string }) {
 
 /* ─────────────── Glossary ─────────────── */
 function GlossaryTab({ paperId }: { paperId: string }) {
-  const { data, isLoading, error } = useGlossary(paperId);
+  const { data, isFetching, error, refetch } = useGlossary(paperId);
   const [open, setOpen] = useState<number | null>(null);
-  if (isLoading) return <LoadingCard label="Building technical glossary…" />;
-  if (error)     return <ErrorCard msg="Failed to generate glossary." />;
+  if (isFetching) return <LoadingCard label="Building technical glossary…" />;
+  if (error)     return <ErrorCard msg="Failed to generate glossary." error={error} onRetry={() => refetch()} />;
   const terms = data?.data as GlossaryTerm[];
   return (
     <div className="space-y-2">
@@ -289,6 +319,7 @@ function GlossaryTab({ paperId }: { paperId: string }) {
       {terms?.map((t, i) => (
         <div key={i} className="card overflow-hidden">
           <button
+            aria-expanded={open === i}
             onClick={() => setOpen(open === i ? null : i)}
             className="w-full px-5 py-3.5 flex justify-between items-center text-left transition-colors"
             style={{ background: open === i ? "rgba(201,162,39,0.04)" : "transparent" }}
@@ -315,14 +346,14 @@ function GlossaryTab({ paperId }: { paperId: string }) {
 
 /* ─────────────── Viva ─────────────── */
 function VivaTab({ paperId }: { paperId: string }) {
-  const { data, isLoading, error } = useViva(paperId);
+  const { data, isFetching, error, refetch } = useViva(paperId);
   const [revealed, setRevealed] = useState<Set<number>>(new Set());
-  if (isLoading) return <LoadingCard label="Generating viva Q&A…" />;
-  if (error)     return <ErrorCard msg="Failed to generate viva questions." />;
+  if (isFetching) return <LoadingCard label="Generating viva Q&A…" />;
+  if (error)     return <ErrorCard msg="Failed to generate viva questions." error={error} onRetry={() => refetch()} />;
   const qs = data?.data as VivaQuestion[];
 
   const toggle = (i: number) =>
-    setRevealed((p) => { const n = new Set(p); n.has(i) ? n.delete(i) : n.add(i); return n; });
+    setRevealed((p) => { const n = new Set(p); if (!n.delete(i)) n.add(i); return n; });
 
   const DIFFICULTY_STYLES: Record<string, { bg: string; color: string; border: string }> = {
     easy:   { bg: "rgba(16,185,129,0.1)",  color: "#34d399", border: "rgba(16,185,129,0.2)" },
@@ -359,6 +390,7 @@ function VivaTab({ paperId }: { paperId: string }) {
               </span>
             </div>
             <button
+              aria-expanded={revealed.has(i)}
               onClick={() => toggle(i)}
               className="text-xs font-medium transition-colors"
               style={{ color: "#c9a227" }}
@@ -381,10 +413,10 @@ function VivaTab({ paperId }: { paperId: string }) {
 }
 
 /* ─────────────── Related Work ─────────────── */
-function RelatedTab({ paperId }: { paperId: string }) {
-  const { data, isLoading, error } = useRelatedWork(paperId);
-  if (isLoading) return <LoadingCard label="Analysing references and related work…" />;
-  if (error)     return <ErrorCard msg="Failed to generate related work notes." />;
+function RelatedTab({ paperId, title }: { paperId: string; title: string }) {
+  const { data, isFetching, error, refetch } = useRelatedWork(paperId);
+  if (isFetching) return <LoadingCard label="Analysing references and related work…" />;
+  if (error)     return <ErrorCard msg="Failed to generate related work notes." error={error} onRetry={() => refetch()} />;
   const rw = data?.data as RelatedWorkNotes;
   return (
     <div className="space-y-5">
@@ -398,7 +430,7 @@ function RelatedTab({ paperId }: { paperId: string }) {
 
       <div className="flex gap-4">
         <Link
-          href={`/search?q=${encodeURIComponent(rw?.summary?.slice(0, 80) ?? "")}`}
+          href={`/search?q=${encodeURIComponent(title)}`}
           className="btn-secondary text-sm"
         >
           <Search className="w-4 h-4" />
@@ -467,11 +499,13 @@ function LoadingCard({ label }: { label: string }) {
   );
 }
 
-function ErrorCard({ msg }: { msg: string }) {
+function ErrorCard({ msg, error, onRetry }: { msg: string; error: Error; onRetry: () => void }) {
   return (
-    <div className="card p-8 text-center">
+    <div className="card p-8 text-center" role="alert">
       <AlertCircle className="w-8 h-8 mx-auto mb-3" style={{ color: "#fb7185" }} />
       <p className="font-semibold" style={{ color: "#fda4af" }}>{msg}</p>
+      <p className="text-sm mt-1 mb-5" style={{ color: "#94a3b8" }}>{error.message}</p>
+      <button onClick={onRetry} className="btn-secondary">Try again</button>
     </div>
   );
 }

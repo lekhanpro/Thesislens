@@ -17,13 +17,13 @@ export default function DashboardPage() {
   const totalSections = papers.reduce((s, p) => s + p.totalSections, 0);
 
   return (
-    <div className="min-h-screen px-8 py-9 max-w-5xl mx-auto">
+    <div className="min-h-screen px-4 py-6 sm:px-8 sm:py-9 max-w-5xl mx-auto">
 
       {/* ── Page Header ── */}
       <div className="mb-10 animate-fade-up">
-        <div className="flex items-start justify-between">
+        <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
           <div>
-            <h1 className="font-serif text-4xl font-bold text-white tracking-tight mb-2">
+            <h1 className="font-serif text-3xl sm:text-4xl font-bold text-white tracking-tight mb-2">
               Research Dashboard
             </h1>
             <p style={{ color: "#64748b" }} className="text-base">
@@ -41,7 +41,7 @@ export default function DashboardPage() {
       </div>
 
       {/* ── Stats ── */}
-      <div className="grid grid-cols-3 gap-4 mb-10" style={{ animationDelay: "80ms" }}>
+      <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-10" style={{ animationDelay: "80ms" }}>
         {[
           {
             icon: FileText, value: papers.length, label: "Papers Uploaded",
@@ -58,7 +58,7 @@ export default function DashboardPage() {
         ].map((s) => (
           <div
             key={s.label}
-            className="card p-5 flex items-center gap-4 animate-fade-up"
+            className="card p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 animate-fade-up"
           >
             <div
               className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
@@ -106,7 +106,7 @@ export default function DashboardPage() {
       )}
 
       {/* ── Quick Links section ── */}
-      <div className="mt-10 grid grid-cols-2 gap-4">
+      <div className="mt-10 grid sm:grid-cols-2 gap-4">
         {[
           {
             href: "/search",
@@ -195,6 +195,7 @@ function PaperCard({
         <button
           onClick={onDelete}
           disabled={isDeleting}
+          aria-label={`Delete ${paper.title}`}
           className="btn-danger text-xs py-2 px-3"
         >
           Delete
@@ -229,7 +230,7 @@ function ErrorState() {
   return (
     <div className="card p-8 text-center">
       <p className="font-semibold text-red-400 mb-1">Failed to load papers</p>
-      <p className="text-sm" style={{ color: "#475569" }}>Check your connection and try refreshing.</p>
+      <p className="text-sm" style={{ color: "#475569" }}>Your browser may be blocking storage for this site.</p>
     </div>
   );
 }

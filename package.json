@@ -3,40 +3,36 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-pdf-assets.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-pdf-assets.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "eslint .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.62.8",
-    "@vercel/blob": "^0.27.0",
-    "@vercel/kv": "^3.0.0",
+    "@tanstack/react-query": "^5.108.9",
     "clsx": "^2.1.1",
-    "framer-motion": "^11.15.0",
-    "groq-sdk": "^0.9.1",
-    "lucide-react": "^0.468.0",
-    "next": "14.2.21",
-    "pdf-parse": "^1.1.1",
-    "pdfjs-dist": "^3.11.174",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-dropzone": "^14.3.5",
-    "react-markdown": "^9.0.1",
-    "remark-gfm": "^4.0.0",
-    "uuid": "^11.1.0"
+    "groq-sdk": "^1.6.0",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-dropzone": "^20.2.3"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
-    "@types/pdf-parse": "^1.1.4",
-    "@types/react": "^18.3.18",
-    "@types/react-dom": "^18.3.5",
-    "@types/uuid": "^10.0.0",
-    "autoprefixer": "^10.4.20",
-    "eslint": "^8.57.1",
-    "eslint-config-next": "14.2.21",
-    "postcss": "^8.4.49",
-    "tailwindcss": "^3.4.17",
-    "typescript": "^5.7.2"
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "autoprefixer": "^10.7.1",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   }
 }

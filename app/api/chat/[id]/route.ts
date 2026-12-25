@@ -1,35 +1,36 @@
 /**
  * POST /api/chat/[id] — Stateless RAG chat with a paper.
- * Client sends pre-retrieved top-k chunks + the question.
- * Groq generates the answer. No database needed.
+ * The client sends the chunks it retrieved and the question. Quotes in the
+ * answer are checked against those chunks before they are returned.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { groqJson, groqText } from "@/lib/groq";
+import { toChatResponse } from "@/lib/ai-output";
+import { ApiError, errorResponse, objects, rateLimit, readJson, str } from "@/lib/api";
+import { groqJson } from "@/lib/groq";
+import {
+  MAX_CHAT_CHUNKS, MAX_CHUNK_CHARS, MAX_HISTORY_CHARS, MAX_HISTORY_MESSAGES, MAX_QUESTION_CHARS,
+} from "@/lib/limits";
 import { chatPrompt } from "@/lib/prompts";
-import type { ChatResponse, ChatMessage } from "@/lib/types";
+import type { ChatResponse } from "@/lib/types";
 
 export const maxDuration = 60;
 
-export async function POST(
-  req: NextRequest,
-  { params: _params }: { params: { id: string } }
-) {
+export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const {
-      message,
-      chatHistory = [],
-      chunks = [],
-    }: {
-      message: string;
-      chatHistory: ChatMessage[];
-      chunks: { section: string; text: string }[];
-    } = body;
+    rateLimit(req);
+    const body = await readJson(req, 500_000);
 
-    if (!message?.trim()) {
-      return NextResponse.json({ error: "Message is required." }, { status: 400 });
+    const message = str(body.message, MAX_QUESTION_CHARS + 1);
+    if (!message) throw new ApiError(400, "Message is required.");
+    if (message.length > MAX_QUESTION_CHARS) {
+      throw new ApiError(400, `Questions can be at most ${MAX_QUESTION_CHARS} characters long.`);
     }
+
+    const chunks = objects(body.chunks)
+      .slice(0, MAX_CHAT_CHUNKS)
+      .map((c) => ({ section: str(c.section, 200) || "Paper", text: str(c.text, MAX_CHUNK_CHARS) }))
+      .filter((c) => c.text);
 
     if (chunks.length === 0) {
       return NextResponse.json({
@@ -41,57 +42,20 @@ export async function POST(
       } satisfies ChatResponse);
     }
 
-    // Build context from client-provided top-k chunks
-    const context = chunks
-      .map((c, i) => `[Context ${i + 1} — ${c.section}]\n${c.text}`)
-      .join("\n\n");
-
-    const historyStr = chatHistory
-      .slice(-6)
-      .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
+    const context = chunks.map((c, i) => `[Context ${i + 1} — ${c.section}]\n${c.text}`).join("\n\n");
+    const history = objects(body.chatHistory)
+      .slice(-MAX_HISTORY_MESSAGES)
+      .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${str(m.content, MAX_HISTORY_CHARS)}`)
       .join("\n");
 
-    const prompt = chatPrompt(context, historyStr, message);
-
-    // Try JSON response first, fall back to text
-    let result: ChatResponse;
-    try {
-      result = await groqJson<ChatResponse>(prompt, 2048, 0.2);
-      // Validate we got an answer
-      if (!result?.answer) {
-        throw new Error("No answer field in response");
-      }
-    } catch (jsonErr) {
-      console.warn("[chat] JSON parse failed, falling back to text:", jsonErr);
-      // Fallback: plain text response
-      const textAnswer = await groqText(
-        "You are a helpful academic research assistant. Answer the user's question based on the provided paper context. Be clear and concise.",
-        `Context from paper:\n${context}\n\nQuestion: ${message}`,
-        1024,
-        0.3
-      );
-      result = {
-        answer: textAnswer || "I was unable to generate a response. Please try again.",
-        citations: [],
-        confidence: "medium",
-      };
-    }
-
-    return NextResponse.json({
-      answer: result.answer,
-      citations: result.citations ?? [],
-      confidence: result.confidence ?? "medium",
-    } satisfies ChatResponse);
+    const raw = await groqJson(chatPrompt(context, history, message), 2048, 0.2);
+    return NextResponse.json(toChatResponse(raw, chunks));
   } catch (err) {
-    console.error("[chat] POST error:", err);
-    return NextResponse.json(
-      { error: (err as Error).message || "Chat failed." },
-      { status: 500 }
-    );
+    return errorResponse("chat", err);
   }
 }
 
-// Kept for API compatibility — history is now client-managed (localStorage)
+// Kept for API compatibility — history is client-managed (localStorage)
 export async function GET() {
   return NextResponse.json({ messages: [] });
 }

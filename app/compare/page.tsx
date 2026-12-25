@@ -6,7 +6,6 @@ import {
 } from "lucide-react";
 import { usePapers, useComparePapers } from "@/hooks/hooks";
 import type { CompareResponse } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 export default function ComparePage() {
   const { data: papers = [], isLoading } = usePapers();
@@ -17,15 +16,16 @@ export default function ComparePage() {
 
   const run = () => {
     if (!p1 || !p2 || p1 === p2) return;
+    setResult(null);
     compareMut.mutate({ paperId1: p1, paperId2: p2 }, { onSuccess: setResult });
   };
 
   return (
-    <div className="min-h-screen px-8 py-9 max-w-5xl mx-auto">
+    <div className="min-h-screen px-4 py-6 sm:px-8 sm:py-9 max-w-5xl mx-auto">
 
       {/* ── Header ── */}
       <div className="mb-10 animate-fade-up">
-        <h1 className="font-serif text-4xl font-bold text-white tracking-tight mb-2">
+        <h1 className="font-serif text-3xl sm:text-4xl font-bold text-white tracking-tight mb-2">
           Compare Papers
         </h1>
         <p style={{ color: "#64748b" }} className="text-base">
@@ -54,6 +54,7 @@ export default function ComparePage() {
               <select
                 value={val}
                 onChange={(e) => set(e.target.value)}
+                aria-label={label}
                 className="input text-sm"
                 id={`select-${id}`}
               >
@@ -93,6 +94,7 @@ export default function ComparePage() {
       {/* ── Error ──  */}
       {compareMut.isError && (
         <div
+          role="alert"
           className="flex items-start gap-3 p-4 rounded-xl mb-8 animate-fade-up"
           style={{ background: "rgba(244,63,94,0.08)", border: "1px solid rgba(244,63,94,0.2)" }}
         >
@@ -125,7 +127,7 @@ export default function ComparePage() {
           {/* Comparison table */}
           <div className="card overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full min-w-[560px]">
                 <thead>
                   <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.05)", background: "rgba(255,255,255,0.02)" }}>
                     <th className="px-5 py-3.5 text-left text-[11px] font-semibold uppercase tracking-wider" style={{ color: "#475569", width: "20%" }}>Dimension</th>
@@ -169,7 +171,7 @@ export default function ComparePage() {
       )}
 
       {/* ── Empty state ── */}
-      {!result && !compareMut.isPending && papers.length < 2 && (
+      {!result && !compareMut.isPending && !isLoading && papers.length < 2 && (
         <div className="card p-12 text-center animate-fade-up">
           <FileText className="w-12 h-12 mx-auto mb-4" style={{ color: "#334155" }} />
           <h3 className="font-semibold text-white mb-2">Upload at least 2 papers</h3>

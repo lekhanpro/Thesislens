@@ -8,7 +8,6 @@ export interface Paper {
   abstract: string;
   authors: string;
   filename: string;
-  blobUrl: string;
   totalPages: number;
   totalSections: number;
   uploadedAt: string;
@@ -21,7 +20,6 @@ export interface Paper {
 export interface Section {
   heading: string;
   content: string;
-  pageNumbers: number[];
 }
 
 export interface Reference {
@@ -34,8 +32,6 @@ export interface Chunk {
   paperId: string;
   section: string;
   text: string;
-  pageNumbers: number[];
-  embedding: number[];
 }
 
 // ─── Analysis ───────────────────────────────────────────────────────────────
@@ -73,13 +69,13 @@ export interface RelatedWorkNotes {
 export interface Citation {
   section: string;
   excerpt: string;
-  page: number;
 }
 
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   citations?: Citation[];
+  confidence?: ChatResponse["confidence"];
   createdAt?: string;
 }
 
@@ -104,6 +100,6 @@ export interface CompareResponse {
   verdict: string;
 }
 
-// ─── Analysis cache keys (used in KV) ──────────────────────────────────────
+// ─── Analysis types ─────────────────────────────────────────────────────────
 
 export type AnalysisType = "summary" | "glossary" | "viva" | "related_work";

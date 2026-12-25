@@ -9,12 +9,13 @@
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import {
   useQuery,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { MAX_CHAT_CHUNKS, MAX_HISTORY_CHARS, MAX_HISTORY_MESSAGES } from "@/lib/limits";
+import { extractPdf } from "@/lib/pdf-extract";
 import { searchChunks } from "@/lib/rag";
 import type {
   Paper,
@@ -32,6 +33,7 @@ import type {
 
 const LS_PAPERS_KEY = "thesislens_papers";
 const lsChunksKey = (id: string) => `thesislens_chunks_${id}`;
+const lsChatKey = (id: string) => `thesislens_chat_${id}`;
 const lsAnalysisKey = (id: string, type: string) => `thesislens_analysis_${id}_${type}`;
 
 // ─── LocalStorage helpers (safe: works SSR + handles parse errors) ───────────
@@ -46,12 +48,14 @@ function lsGet<T>(key: string): T | null {
   }
 }
 
-function lsSet(key: string, value: unknown): void {
-  if (typeof window === "undefined") return;
+/** Returns false when the browser refused to store the value, usually for lack of space. */
+function lsSet(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch (e) {
     console.warn("localStorage.setItem failed:", e);
+    return false;
   }
 }
 
@@ -107,70 +111,28 @@ export function useUploadPaper() {
 
   return useMutation<Paper, Error, File>({
     mutationFn: async (file: File) => {
-      const MAX_MB = 10;
-      if (file.size > MAX_MB * 1024 * 1024) {
-        throw new Error(`File too large. Maximum size is ${MAX_MB} MB.`);
-      }
+      // ── Phase 1: read the text in the browser ─────────────────────────────
+      const { text, title, numPages } = await extractPdf(file);
 
-      // ── Phase 1: Client-Side Text Extraction with PDF.js ──────────────────
-      const { text, numPages } = await new Promise<{ text: string; numPages: number }>(
-        (resolve, reject) => {
-          const doExtract = (lib: any) => {
-            lib.GlobalWorkerOptions.workerSrc =
-              "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-
-            file.arrayBuffer().then((buf) => {
-              lib.getDocument({
-                data: buf,
-                cMapUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/",
-                cMapPacked: true,
-              }).promise.then(async (pdf: any) => {
-                let fullText = "";
-                for (let i = 1; i <= pdf.numPages; i++) {
-                  const page = await pdf.getPage(i);
-                  const content = await page.getTextContent();
-                  fullText += content.items.map((item: any) => item.str).join(" ") + "\n\n";
-                }
-                // Strip BOM and other problematic chars
-                fullText = fullText.replace(/[\uFEFF\u200B-\u200D\uFFFF]/g, "");
-                resolve({ text: fullText, numPages: pdf.numPages });
-              }).catch((err: any) => reject(new Error(err?.message ?? "PDF parse failed")));
-            }).catch(reject);
-          };
-
-          const w = window as any;
-          if (w.pdfjsLib) {
-            doExtract(w.pdfjsLib);
-          } else {
-            const s = document.createElement("script");
-            s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-            s.onload = () => doExtract(w.pdfjsLib);
-            s.onerror = () => reject(new Error("Failed to load PDF engine. Check your internet connection."));
-            document.head.appendChild(s);
-          }
-        }
-      );
-
-      if (!text.trim()) {
-        throw new Error("Could not extract text from this PDF. It may be scanned/image-only.");
-      }
-
-      // ── Phase 2: Server processes text → Groq extracts metadata + chunks ──
+      // ── Phase 2: the server structures the text and splits it into chunks ──
       const result = await apiFetch<{ paper: Paper; chunks: Chunk[] }>("/api/process", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           clientText: text,
+          clientTitle: title,
           clientTotalPages: numPages,
           filename: file.name,
         }),
       });
 
-      // ── Phase 3: Save paper + chunks in localStorage (zero database) ───────
+      // ── Phase 3: save paper + chunks in localStorage (zero database) ───────
       const existing = lsGet<Paper[]>(LS_PAPERS_KEY) ?? [];
-      const updated = [result.paper, ...existing.filter((p) => p.id !== result.paper.id)];
-      lsSet(LS_PAPERS_KEY, updated);
-      lsSet(lsChunksKey(result.paper.id), result.chunks);
+      const chunksKey = lsChunksKey(result.paper.id);
+      if (!lsSet(chunksKey, result.chunks) || !lsSet(LS_PAPERS_KEY, [result.paper, ...existing])) {
+        lsDel(chunksKey);
+        throw new Error("Your browser has no space left for this paper. Delete an older paper and try again.");
+      }
 
       return result.paper;
     },
@@ -187,6 +149,7 @@ export function useDeletePaper() {
       const papers = lsGet<Paper[]>(LS_PAPERS_KEY) ?? [];
       lsSet(LS_PAPERS_KEY, papers.filter((p) => p.id !== id));
       lsDel(lsChunksKey(id));
+      lsDel(lsChatKey(id));
       // Clear cached analyses
       ["summary", "glossary", "viva", "related_work"].forEach((t) =>
         lsDel(lsAnalysisKey(id, t))
@@ -225,7 +188,8 @@ function useAnalysisStateless<T>(paperId: string, type: string, enabled = true) 
             abstract: paper.abstract,
             fullText: paper.fullText ?? "",
             references: paper.references ?? [],
-            chunks: chunks.slice(0, 30).map((c) => ({ section: c.section, text: c.text })),
+            // Only needed for papers saved without their text
+            chunks: paper.fullText ? [] : chunks.slice(0, 30).map((c) => ({ section: c.section, text: c.text })),
           }),
         }
       );
@@ -237,7 +201,7 @@ function useAnalysisStateless<T>(paperId: string, type: string, enabled = true) 
     enabled: !!paperId && enabled,
     staleTime: 30 * 60 * 1000, // 30 min
     gcTime: 60 * 60 * 1000,    // 1 hr
-    retry: 1,
+    retry: false, // the error card offers a retry
   });
 }
 
@@ -254,38 +218,49 @@ export const useRelatedWork = (id: string) =>
   useAnalysisStateless<RelatedWorkNotes>(id, "related_work");
 
 // ─── Chat ───────────────────────────────────────────────────────────────────
-// Client does BM25 retrieval locally, sends top-5 chunks + question to Groq.
+// Client does BM25 retrieval locally, sends the top chunks + question to Groq.
 
 export function useSendMessage(paperId: string) {
   return useMutation<
-    ChatResponse,
+    ChatMessage[],
     Error,
     { message: string; chatHistory: ChatMessage[] }
   >({
     mutationFn: async ({ message, chatHistory }) => {
       const allChunks = lsGet<Chunk[]>(lsChunksKey(paperId)) ?? [];
-      const topChunks = searchChunks(allChunks, message, 5);
+      const topChunks = searchChunks(allChunks, message, MAX_CHAT_CHUNKS);
 
-      return apiFetch<ChatResponse>(`/api/chat/${paperId}`, {
+      const reply = await apiFetch<ChatResponse>(`/api/chat/${paperId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message,
-          chatHistory,
+          chatHistory: chatHistory
+            .slice(-MAX_HISTORY_MESSAGES)
+            .map(({ role, content }) => ({ role, content: content.slice(0, MAX_HISTORY_CHARS) })),
           chunks: topChunks.map((c) => ({ section: c.section, text: c.text })),
         }),
       });
+
+      // Saved here, not in the component: the visitor may have switched tabs meanwhile.
+      const messages: ChatMessage[] = [
+        ...chatHistory,
+        { role: "user", content: message },
+        { role: "assistant", content: reply.answer, citations: reply.citations, confidence: reply.confidence },
+      ];
+      lsSet(lsChatKey(paperId), messages.slice(-100));
+      return messages;
     },
   });
 }
 
-// useChatHistory is unused in the new stateless arch, but kept for API compat
-export function useChatHistory(paperId: string) {
-  return useQuery({
-    queryKey: ["chat-history", paperId],
-    queryFn: () => Promise.resolve({ paperId, messages: [] as ChatMessage[] }),
-    enabled: false,
-  });
+/** Chat history is kept per paper so that it survives switching tabs and reloading. */
+export function loadChat(paperId: string): ChatMessage[] {
+  return lsGet<ChatMessage[]>(lsChatKey(paperId)) ?? [];
+}
+
+export function clearChat(paperId: string): void {
+  lsDel(lsChatKey(paperId));
 }
 
 // ─── Compare ─────────────────────────────────────────────────────────────────
@@ -307,10 +282,12 @@ export function useComparePapers() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          paperId1,
+          paperId2,
           title1: p1.title,
-          text1: (p1.fullText ?? p1.abstract).slice(0, 8000),
+          text1: p1.fullText || p1.abstract,
           title2: p2.title,
-          text2: (p2.fullText ?? p2.abstract).slice(0, 8000),
+          text2: p2.fullText || p2.abstract,
         }),
       });
     },

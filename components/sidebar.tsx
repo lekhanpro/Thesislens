@@ -7,7 +7,6 @@ import {
   Upload,
   GitCompareArrows,
   Search,
-  BookOpen,
   Sparkles,
   FlaskConical,
 } from "lucide-react";
@@ -25,14 +24,15 @@ export function Sidebar() {
 
   return (
     <aside
-      className="w-60 min-h-screen flex flex-col sticky top-0 z-30"
+      className="w-full md:w-60 md:h-screen flex flex-row md:flex-col items-center md:items-stretch sticky top-0 z-30 flex-shrink-0"
       style={{
         background: "linear-gradient(180deg, #07091a 0%, #04080f 100%)",
-        borderRight: "1px solid rgba(255,255,255,0.05)",
+        border: "solid rgba(255,255,255,0.05)",
+        borderWidth: "0 1px 1px 0",
       }}
     >
       {/* Brand */}
-      <div className="px-5 pt-6 pb-5" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+      <div className="px-4 py-3 md:px-5 md:pt-6 md:pb-5 md:border-b border-white/5">
         <div className="flex items-center gap-3">
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
@@ -40,16 +40,16 @@ export function Sidebar() {
           >
             <FlaskConical className="w-5 h-5 text-white" />
           </div>
-          <div>
+          <div className="hidden min-[360px]:block">
             <p className="font-bold text-white text-[15px] leading-none tracking-tight">ThesisLens</p>
-            <p className="text-[11px] mt-0.5" style={{ color: "#c9a227", opacity: 0.8 }}>Academic AI Explorer</p>
+            <p className="hidden md:block text-[11px] mt-0.5" style={{ color: "#c9a227", opacity: 0.8 }}>Academic AI Explorer</p>
           </div>
         </div>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-1">
-        <p className="text-[10px] font-semibold uppercase tracking-widest px-2 mb-3" style={{ color: "#334155" }}>
+      <nav aria-label="Main" className="flex-1 flex justify-end gap-1 px-2 py-2 md:block md:px-3 md:py-4 md:space-y-1">
+        <p className="hidden md:block text-[10px] font-semibold uppercase tracking-widest px-2 mb-3" style={{ color: "#334155" }}>
           Navigation
         </p>
         {nav.map((item) => {
@@ -58,10 +58,12 @@ export function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
+              aria-label={item.label}
+              aria-current={active ? "page" : undefined}
               className={cn("nav-link", active && "nav-link-active")}
             >
               <item.icon className="w-4 h-4 flex-shrink-0" />
-              <div className="min-w-0">
+              <div className="hidden md:block min-w-0">
                 <p className="text-sm font-medium leading-none truncate">{item.label}</p>
                 <p className="text-[11px] mt-0.5 opacity-60 leading-none">{item.desc}</p>
               </div>
@@ -71,7 +73,7 @@ export function Sidebar() {
       </nav>
 
       {/* Footer */}
-      <div className="px-4 py-4" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+      <div className="hidden md:block px-4 py-4" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
         <div
           className="rounded-xl p-3"
           style={{ background: "rgba(201,162,39,0.06)", border: "1px solid rgba(201,162,39,0.1)" }}
@@ -81,7 +83,7 @@ export function Sidebar() {
             <span className="text-[11px] font-semibold" style={{ color: "#c9a227" }}>Powered by Groq</span>
           </div>
           <p className="text-[10px] leading-relaxed" style={{ color: "#475569" }}>
-            Ultra-fast LLM inference with Llama 3.3 70B
+            Answers are AI-generated. Check them against the paper.
           </p>
         </div>
       </div>
